@@ -51,16 +51,16 @@ chon_vi_tri_gps = components.declare_component(
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
     :root {
       color-scheme: light;
       --green:#205c38; --green-dark:#17442b; --canvas:#f0f5ef;
       --ink:#203329; --muted:#66766c; --line:#e2eae2;
       --soft-green:#eaf2e9; --white:#fff;
     }
-    html, body, [class*="css"] {
-      font-family:"Be Vietnam Pro",Inter,system-ui,sans-serif;
-      font-size:15px;
+    html, body, [class*="css"] { font-size:15px; }
+    html, body, body *:not([class*="material-symbols"]):not([class*="material-icons"]) {
+      font-family:"Inter",sans-serif!important;
     }
     .stApp, [data-testid="stAppViewContainer"] {
       background:var(--canvas); color:var(--ink);
@@ -511,23 +511,22 @@ def _hien_thi_ket_qua(result, signature):
         age_years=crop["age_years"],
         enemy_density=crop.get("enemy_density", "Không xác định"),
     )
-    if corrected_risk != result["risk"]:
-        result["risk"] = corrected_risk
-        result["analysis"] = phan_tich_dau_vao(
-            corrected_risk,
-            temperature=result["weather"][0],
-            humidity=result["weather"][1],
-            rainfall=result["weather"][2],
-            age_years=crop["age_years"],
-            growth_stage=crop["growth_stage"],
-            bud_level=crop["bud_level"],
-            ventilation=crop["ventilation"],
-            enemies_status=crop["enemies_status"],
-            enemy_species=list(crop["enemy_species"]),
-            enemy_density=crop.get("enemy_density", "Không xác định"),
-            recent_weather=result["recent_weather"],
-            recent_weather_summary=result["history_summary"],
-        )
+    result["risk"] = corrected_risk
+    result["analysis"] = phan_tich_dau_vao(
+        corrected_risk,
+        temperature=result["weather"][0],
+        humidity=result["weather"][1],
+        rainfall=result["weather"][2],
+        age_years=crop["age_years"],
+        growth_stage=crop["growth_stage"],
+        bud_level=crop["bud_level"],
+        ventilation=crop["ventilation"],
+        enemies_status=crop["enemies_status"],
+        enemy_species=list(crop["enemy_species"]),
+        enemy_density=crop.get("enemy_density", "Không xác định"),
+        recent_weather=result["recent_weather"],
+        recent_weather_summary=result["history_summary"],
+    )
 
     risk_label, risk_style = RISK_DETAILS[result["risk"]]
     analysis = result["analysis"]
@@ -787,32 +786,37 @@ with crop_column:
         growth_stage = growth_column.selectbox(
             "Giai đoạn sinh trưởng",
             ["Vừa thu hoạch", "Đang ra búp và lá non", "Lá trưởng thành", "Không xác định"],
-            index=3,
+            index=None,
+            placeholder="Chọn giai đoạn sinh trưởng",
             key="growth_stage",
         )
         bud_column, ventilation_column = st.columns(2, gap="small")
         bud_level = bud_column.selectbox(
             "Mức độ xuất hiện búp non",
             ["Không có hoặc rất ít", "Một số búp non", "Nhiều búp non", "Không xác định"],
-            index=3,
+            index=None,
+            placeholder="Chọn mức độ búp non",
             key="bud_level",
         )
         ventilation = ventilation_column.selectbox(
             "Độ thông thoáng",
             ["Thông thoáng, có gió", "Rậm rạp, khuất gió", "Không xác định"],
-            index=2,
+            index=None,
+            placeholder="Chọn độ thông thoáng",
             key="ventilation",
         )
         enemies_status = st.selectbox(
             "Tình trạng thiên địch",
             ["Có phát hiện", "Chưa phát hiện", "Không xác định"],
-            index=2,
+            index=None,
+            placeholder="Chọn tình trạng thiên địch",
             key="enemies_status",
         )
         enemy_density = st.selectbox(
             "Mật độ thiên địch",
             ["Không xác định", "Thấp", "Trung bình", "Cao", "Nhiều"],
-            index=0,
+            index=None,
+            placeholder="Chọn mật độ thiên địch",
             key="enemy_density",
         )
         enemy_species = []
@@ -848,9 +852,31 @@ signature = _chu_ky_du_lieu(
     tuple(enemy_species),
 )
 
+missing_crop_fields = [
+    label
+    for label, value in (
+        ("giai đoạn sinh trưởng", growth_stage),
+        ("mức độ búp non", bud_level),
+        ("độ thông thoáng", ventilation),
+        ("tình trạng thiên địch", enemies_status),
+        ("mật độ thiên địch", enemy_density),
+    )
+    if value is None
+]
+
 if analyze:
+    incomplete_inputs = []
     if not _gia_tri_thoi_tiet_hop_le(weather_values):
-        st.error("Hãy lấy thời tiết thành công hoặc nhập đủ ba số liệu hợp lệ trước khi phân tích.")
+        incomplete_inputs.append("nhập đủ nhiệt độ, độ ẩm và lượng mưa hợp lệ")
+    if missing_crop_fields:
+        incomplete_inputs.append("chọn " + ", ".join(missing_crop_fields))
+
+    if incomplete_inputs:
+        st.error(
+            "Phân tích cần đủ cả điều kiện thời tiết và tình trạng cây: "
+            + "; ".join(incomplete_inputs)
+            + "."
+        )
         st.session_state.pop("analysis_result", None)
     elif enemies_status == "Có phát hiện" and not enemy_species:
         st.error("Hãy chọn loài thiên địch đã thấy hoặc chọn “Không rõ loài”.")

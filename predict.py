@@ -55,7 +55,7 @@ def du_doan_co_sinh_hoc(
         ):
             risk = 4
     else:
-        risk = min(max(baseline, 1), 3)
+        risk = 1
 
     if enemy_density in {"Cao", "Nhiều"}:
         risk = max(risk - 1, 0)

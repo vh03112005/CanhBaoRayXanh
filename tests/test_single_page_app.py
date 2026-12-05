@@ -17,6 +17,20 @@ class SinglePageAppTests(unittest.TestCase):
     def _selectbox(app, label):
         return next(item for item in app.selectbox if item.label == label)
 
+    @classmethod
+    def _complete_crop_inputs(cls, app):
+        for label in (
+            "Giai đoạn sinh trưởng",
+            "Mức độ xuất hiện búp non",
+            "Độ thông thoáng",
+            "Tình trạng thiên địch",
+            "Mật độ thiên địch",
+        ):
+            item = cls._selectbox(app, label)
+            if item.value is None:
+                item.select("Không xác định")
+        return app
+
     def test_only_weather_and_crop_inputs_are_shown_until_analysis(self):
         app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=30)
 
@@ -28,6 +42,13 @@ class SinglePageAppTests(unittest.TestCase):
         self.assertIn("Mức độ xuất hiện búp non", labels)
         self.assertIn("Độ thông thoáng", labels)
         self.assertIn("Tình trạng thiên địch", labels)
+        self.assertTrue(
+            any(
+                "Các thông tin này kết hợp với thời tiết để hệ thống đánh giá chính xác"
+                in item.value
+                for item in app.markdown
+            )
+        )
         self.assertFalse(any("rầy xanh non" in label.lower() for label in labels))
         self.assertFalse(any("rầy xanh trưởng thành" in label.lower() for label in labels))
         self.assertFalse(any("lá non cong" in label.lower() for label in labels))
@@ -45,6 +66,7 @@ class SinglePageAppTests(unittest.TestCase):
         app.number_input[2].set_value(1.0)
         self._selectbox(app, "Giai đoạn sinh trưởng").select("Đang ra búp và lá non")
         self._selectbox(app, "Mức độ xuất hiện búp non").select("Nhiều búp non")
+        self._complete_crop_inputs(app)
         app = app.run(timeout=30)
         self.assertFalse(
             any("Kết quả đánh giá" in item.value for item in app.markdown)
@@ -80,12 +102,55 @@ class SinglePageAppTests(unittest.TestCase):
                 for item in app.markdown
             )
         )
+        model_note = next(
+            item.value for item in app.markdown if "Hệ thống đưa ra mức độ dự báo" in item.value
+        )
+        self.assertIn("dựa trên sự kết hợp giữa dữ liệu thời tiết", model_note)
+        self.assertIn("tình trạng sinh trưởng hiện tại của cây chè", model_note)
+        self.assertNotIn("Random Forest", model_note)
+        self.assertNotIn("huấn luyện bằng nhãn nguy cơ", model_note)
         self.assertTrue(any("Cảnh báo sớm" in item.value for item in app.markdown))
         self.assertTrue(any("Khuyến nghị" in item.value for item in app.markdown))
         self.assertFalse(
             any(item.value.startswith("Kết luận:") for item in app.markdown)
         )
         self.assertFalse(any("hình minh họa" in item.value.lower() for item in app.markdown))
+
+    def test_analysis_requires_weather_and_crop_inputs(self):
+        app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=30)
+        next(
+            item for item in app.button if item.label == "Phân tích nguy cơ rầy xanh"
+        ).click()
+        app = app.run(timeout=30)
+
+        self.assertEqual(list(app.exception), [])
+        self.assertTrue(
+            any(
+                "đủ cả điều kiện thời tiết và tình trạng cây" in item.value
+                and "nhập đủ nhiệt độ, độ ẩm và lượng mưa" in item.value
+                and "giai đoạn sinh trưởng" in item.value
+                for item in app.error
+            )
+        )
+        self.assertFalse(
+            any("Kết quả đánh giá" in item.value for item in app.markdown)
+        )
+
+        app.number_input[0].set_value(25.0)
+        app.number_input[1].set_value(85.0)
+        app.number_input[2].set_value(2.0)
+        app = app.run(timeout=30)
+        next(
+            item for item in app.button if item.label == "Phân tích nguy cơ rầy xanh"
+        ).click()
+        app = app.run(timeout=30)
+        self.assertTrue(
+            any(
+                "đủ cả điều kiện thời tiết và tình trạng cây" in item.value
+                and "chọn giai đoạn sinh trưởng" in item.value
+                for item in app.error
+            )
+        )
 
     def test_gps_mode_waits_for_a_valid_device_position_and_keeps_manual_option(self):
         app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=30)
@@ -109,6 +174,28 @@ class SinglePageAppTests(unittest.TestCase):
         self.assertEqual(list(app.exception), [])
         api_call.assert_not_called()
         self.assertTrue(any("Bạn chưa cho phép" in item.value for item in app.warning))
+
+    def test_no_buds_keeps_rendered_risk_and_conclusion_at_very_low(self):
+        app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=30)
+        app.number_input[0].set_value(25.0)
+        app.number_input[1].set_value(85.0)
+        app.number_input[2].set_value(2.0)
+        self._selectbox(app, "Giai đoạn sinh trưởng").select("Lá trưởng thành")
+        self._selectbox(app, "Mức độ xuất hiện búp non").select("Không có hoặc rất ít")
+        self._complete_crop_inputs(app)
+        app = app.run(timeout=30)
+        next(
+            item for item in app.button if item.label == "Phân tích nguy cơ rầy xanh"
+        ).click()
+        app = app.run(timeout=30)
+
+        markdown = [item.value for item in app.markdown]
+        self.assertEqual(list(app.exception), [])
+        self.assertTrue(any("NGUY CƠ RẤT THẤP" in item for item in markdown))
+        self.assertTrue(any("Không phun thuốc hóa học" in item for item in markdown))
+        self.assertTrue(
+            any("Mức cảnh báo RẤT THẤP" in item for item in markdown)
+        )
 
     def test_gps_weather_prefills_editable_fields_and_uses_seven_day_history(self):
         app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=30)
@@ -165,6 +252,8 @@ class SinglePageAppTests(unittest.TestCase):
             any("Open-Meteo (đã chỉnh sửa)" in item.value for item in app.caption)
         )
 
+        self._complete_crop_inputs(app)
+        app = app.run(timeout=30)
         expected_risk = du_doan_co_sinh_hoc(
             26.0,
             82.0,
@@ -189,7 +278,9 @@ class SinglePageAppTests(unittest.TestCase):
             any(f"NGUY CƠ {expected_label}" in item for item in markdown)
         )
         self.assertTrue(
-            any("có mưa rải rác 4/7 ngày" in item for item in markdown)
+            any(
+                "có mưa rải rác 4/7 ngày" in item for item in markdown
+            )
         )
         self.assertTrue(
             any("Đối chiếu tổng lượng mưa 4.0 mm" in item for item in markdown)
